@@ -157,6 +157,12 @@ components:
         created_at: { type: string, format: date-time }
         devices: { type: integer, description: "Devices holding a secret for this id." }
         contact: { oneOf: [{ $ref: "#/components/schemas/Contact" }, { type: "null" }] }
+        attributes:
+          type: object
+          additionalProperties: { type: string }
+          description: >-
+            The product's facts about this user, set by support (Products → User attributes on the panel), id →
+            value: {"plan": "pro"}. Only the product's own; {} for none. The app reads them; it can't set them.
     Contact:
       type: object
       required: [kind, value, given_at]
@@ -409,6 +415,60 @@ paths:
       summary: A copy of everything kept about the id, as JSON (attachments base64)
       responses:
         "200": { description: The copy, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/me/token:
+    get:
+      operationId: attributesToken
+      summary: What the service says of this user, signed, for the product's own backend to trust
+      description: |
+        A JWT signed with Ed25519 (alg EdDSA), good for 5 minutes: `iss` (this service's URL), `aud` (the
+        product), `sub` (the user's id), `iat`, `exp`, `attributes` (as in `GET /api/v1/me`) and `nonce` if
+        one was sent. The app hands it to its backend, which checks it with the keys at
+        `/.well-known/jwks.json` and acts on it, never on what the app says. Checking it in the app or the
+        browser proves nothing: whoever controls the device controls the check.
+      parameters:
+        - { name: nonce, in: query, required: false, schema: { type: string, maxLength: 128 }, description: "The backend's, through the app: put in the token as sent, so the backend can tell a token made for this request from an older one." }
+      responses:
+        "200":
+          description: The token
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, expires_at]
+                properties:
+                  token: { type: string, description: "A compact JWS (header.claims.signature)." }
+                  expires_at: { type: string, format: date-time }
+        default: { $ref: "#/components/responses/Error" }
+  /.well-known/jwks.json:
+    get:
+      summary: The public keys tokens are signed with (a JWK Set, RFC 7517), for backends (no client method)
+      description: |
+        Ed25519 keys (`kty` OKP, `crv` Ed25519), each with its `kid`, as in a token's header: the one
+        signing now, and the one before while its tokens may still be good. Anyone may read it; cache it
+        for a few minutes, and read it again on a `kid` it hasn't.
+      security: []
+      responses:
+        "200":
+          description: The keys
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [keys]
+                properties:
+                  keys:
+                    type: array
+                    items:
+                      type: object
+                      required: [kty, crv, x, kid]
+                      properties:
+                        kty: { type: string, enum: [OKP] }
+                        crv: { type: string, enum: [Ed25519] }
+                        x: { type: string, description: "The public key, base64url." }
+                        kid: { type: string }
+                        use: { type: string, enum: [sig] }
+                        alg: { type: string, enum: [EdDSA] }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/me/contact:
     get:
