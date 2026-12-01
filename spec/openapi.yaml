@@ -24,6 +24,7 @@ components:
     key: { type: apiKey, in: header, name: X-Alias-Key, description: "The product's API key: which product this is." }
     user: { type: apiKey, in: header, name: X-Alias-User, description: "The user's id (a UUID v7 the service made)." }
     secret: { type: apiKey, in: header, name: X-Alias-Secret, description: "This device's secret: 64 hex characters." }
+    inbound: { type: http, scheme: bearer, description: "An inbound mail secret: the deployment's ($ALIAS_EMAIL_INBOUND_SECRET), or a product's (made on its email page). Basic auth's password works too." }
   responses:
     Error:
       description: Refused, and why.
@@ -107,6 +108,7 @@ components:
             mode: { $ref: "#/components/schemas/Mode" }
             switch: { type: string, enum: [none, desk, user, both], description: "Who may take a ticket live: support (desk), the user asking (user), or both." }
             idle_minutes: { type: integer, description: "A live ticket quiet this long goes back to tickets." }
+        email_answers: { type: boolean, description: "A user giving an email contact may ask for support's answers by email too (setContact's email_answers, or setEmailAnswers)." }
         live:
           type: object
           description: Live now, as the client should offer it.
@@ -171,6 +173,10 @@ components:
         value: { type: string }
         given_at: { type: string, format: date-time }
         consent: { $ref: "#/components/schemas/Consent" }
+        email_answers:
+          type: string
+          enum: ["off", pending, "on"]
+          description: "Support's answers by email: off; pending (asked for: a link was mailed to confirm the address, nothing else is sent until it's opened); on (each answer is mailed, and a reply by email joins the thread)."
     ConsentText:
       type: object
       required: [text, version]
@@ -234,6 +240,14 @@ components:
         context: { type: object, additionalProperties: true }
         attachments: { type: array, items: { $ref: "#/components/schemas/Attachment" } }
         has_screenshot: { type: boolean, description: "An image among the attachments." }
+        via: { type: string, enum: [email], description: "How it came, if not the app: email (the user's reply by email)." }
+    InboundResult:
+      type: object
+      required: [result]
+      properties:
+        result: { type: string, enum: [added, ignored] }
+        reason: { type: string, description: "Why it was ignored (or what of it was left out)." }
+        ticket: { type: integer, format: int64 }
     Status: { type: string, enum: [open, in_progress, waiting, resolved, closed] }
     Mode: { type: string, enum: [tickets, live], description: "tickets: request and response; live: a conversation, as it happens." }
     Ticket:
@@ -500,6 +514,7 @@ paths:
                   properties:
                     version: { type: string, description: "contact_consent.version, as shown." }
                     app_version: { type: string, maxLength: 40 }
+                email_answers: { type: boolean, description: "Support's answers by email too (an email contact, where the product's email_answers is true; else 409). A link is mailed to confirm the address; nothing else is sent until it's opened. The same address given again keeps answers on." }
       responses:
         "200": { description: Given, content: { application/json: { schema: { $ref: "#/components/schemas/ContactState" } } } }
         default: { $ref: "#/components/responses/Error" }
@@ -508,6 +523,63 @@ paths:
       summary: Withdraw the contact (deleted at once; its consent's record kept, ended, until the identity goes)
       responses:
         "200": { description: Gone, content: { application/json: { schema: { $ref: "#/components/schemas/ContactState" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/me/contact/answers:
+    post:
+      operationId: setEmailAnswers
+      summary: Ask for support's answers by email (a link mailed to confirm the address), or stop them
+      description: |
+        `on: true`: the contact (an email) goes pending and a link is mailed to it; asked again while pending,
+        the link is sent again (3 an hour). `on: false`: off at once. Every answer mailed has a link to stop
+        them too. 409 without an email contact, or where the product doesn't send answers by email.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: ["on"]
+              properties:
+                "on": { type: boolean }
+      responses:
+        "200": { description: The contact now, content: { application/json: { schema: { $ref: "#/components/schemas/ContactState" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/inbound/email:
+    post:
+      operationId: inboundEmail
+      summary: A mail, as it came, taken in (a provider's inbound route posts it)
+      description: |
+        A user's reply to an answer joins its ticket's thread as theirs (what they wrote above the quoted
+        mail; the product's attachment types and limits). It's taken only if it names a ticket (the reply
+        address, or the thread's Message-ID), comes from the address the user confirmed, and isn't an
+        automatic mail. Each mail once (by its Message-ID). 200 whatever became of it (result, reason), so
+        a provider doesn't retry one that was ignored. The body: the mail (message/rfc822), or a form with
+        it in body-mime (Mailgun), email (SendGrid) or message; ?to= the address it was delivered to.
+      security: [{ inbound: [] }]
+      requestBody:
+        required: true
+        content:
+          message/rfc822: { schema: { type: string, format: binary } }
+          multipart/form-data: { schema: { type: object, properties: { body-mime: { type: string }, email: { type: string }, message: { type: string }, recipient: { type: string } } } }
+      parameters:
+        - { name: to, in: query, required: false, schema: { type: string }, description: "The address it was delivered to (the envelope's)." }
+      responses:
+        "200": { description: What became of it, content: { application/json: { schema: { $ref: "#/components/schemas/InboundResult" } } } }
+        default: { $ref: "#/components/responses/Error" }
+  /api/v1/inbound/email/{product}:
+    post:
+      operationId: inboundProductEmail
+      summary: The same, with a product's own inbound secret (its replies only)
+      security: [{ inbound: [] }]
+      parameters:
+        - { name: product, in: path, required: true, schema: { type: string } }
+        - { name: to, in: query, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          message/rfc822: { schema: { type: string, format: binary } }
+      responses:
+        "200": { description: What became of it, content: { application/json: { schema: { $ref: "#/components/schemas/InboundResult" } } } }
         default: { $ref: "#/components/responses/Error" }
   /api/v1/me/transfer:
     post:
