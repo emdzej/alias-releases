@@ -15,6 +15,8 @@ self-hosted licence: [contact us](https://emdzej.pl).
 | **Swift** (iOS, macOS) | [alias-client-swift](https://github.com/emdzej/alias-client-swift): `.package(url: "https://github.com/emdzej/alias-client-swift", from: "X.Y.Z")`, then `AliasSupport` and `AliasSupportUI` |
 | **Godot 4** | [alias-client-godot](https://github.com/emdzej/alias-client-godot) (a tag per release), or `alias-support-godot_X.Y.Z.zip` on each [release](https://github.com/emdzej/alias-releases/releases): either way the addon lands in `addons/alias_support` |
 
+| **Go** (your backend: the admin API and webhooks) | [alias-client-go](https://github.com/emdzej/alias-client-go): `go get github.com/emdzej/alias-client-go`, then `admin`, `webhook` and `clienttest` |
+
 How to use them: [Clients](https://getalias.support/guide/integration/clients).
 
 ## Tools

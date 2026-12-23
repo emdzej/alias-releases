@@ -301,7 +301,7 @@ components:
       properties:
         type:
           type: string
-          enum: [ticket.created, ticket.replied, ticket.answered, ticket.status_changed, ticket.labels_changed, ticket.deleted, ticket.live_started, ticket.live_ended, webhook.test]
+          enum: [ticket.created, ticket.replied, ticket.answered, ticket.status_changed, ticket.labels_changed, ticket.deleted, ticket.live_started, ticket.live_ended, webhook.test, user.erased, user.attributes_changed, contact.given, contact.withdrawn]
         timestamp: { type: string, format: date-time }
         data:
           type: object
@@ -310,8 +310,26 @@ components:
             product: { type: string }
             ticket: { $ref: '#/components/schemas/WebhookTicket' }
             entry: { $ref: '#/components/schemas/WebhookEntry' }
+            user: { $ref: '#/components/schemas/WebhookUser' }
             webhook: { type: string, description: webhook.test only }
             by: { type: string, description: "webhook.test only: who sent it" }
+    WebhookUser:
+      description: |
+        The user events' (user.*, contact.*): the user's anonymous id whatever the endpoint's content
+        setting, so an endpoint gets these only if it lists them. Never the contact's address.
+      type: object
+      required: [id]
+      properties:
+        id: { type: string }
+        by: { type: string, enum: [user, support, expiry], description: "user.erased: who or what erased them." }
+        tickets: { type: integer, description: "user.erased: how many of their tickets went with them (no ticket.deleted for each)." }
+        attributes: { type: object, additionalProperties: { type: string }, description: "user.attributes_changed: the new set (the product's attributes only)." }
+        contact:
+          type: object
+          description: contact.given
+          properties:
+            kind: { type: string, description: "email, or another handle's kind." }
+            consent_version: { type: string }
     WebhookTicket:
       type: object
       required: [id, status, mode, labels, created_at, updated_at]
@@ -865,6 +883,54 @@ webhooks:
   webhook.test:
     post:
       summary: Sent by hand from the panel, to every endpoint.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookEvent' }
+      responses:
+        "2XX": { description: Delivered. }
+        "410": { description: The endpoint is turned off. }
+        default: { description: Retried later. }
+  user.erased:
+    post:
+      summary: A user was erased (by themselves, support, or expiry), with all their tickets. Only to endpoints that list it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookEvent' }
+      responses:
+        "2XX": { description: Delivered. }
+        "410": { description: The endpoint is turned off. }
+        default: { description: Retried later. }
+  user.attributes_changed:
+    post:
+      summary: Support changed a user's attributes (the user's attributes are their new set). Only to endpoints that list it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookEvent' }
+      responses:
+        "2XX": { description: Delivered. }
+        "410": { description: The endpoint is turned off. }
+        default: { description: Retried later. }
+  contact.given:
+    post:
+      summary: "A user gave (or replaced) their contact: its kind, never the address. Only to endpoints that list it."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WebhookEvent' }
+      responses:
+        "2XX": { description: Delivered. }
+        "410": { description: The endpoint is turned off. }
+        default: { description: Retried later. }
+  contact.withdrawn:
+    post:
+      summary: A user withdrew their contact. Only to endpoints that list it.
       requestBody:
         required: true
         content:
